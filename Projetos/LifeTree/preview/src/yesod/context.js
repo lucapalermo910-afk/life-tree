@@ -529,10 +529,11 @@ export function useYesodState() {
     const avgMonthlyExpense=[-1,-2,-3].reduce((s,o)=>s+cashflowMonth(o).outs,0)/3;
     const emergTarget=scoreWeights.emergencyTargetMonths||6;
     const emergMonths=avgMonthlyExpense>0?(totAcc+totBox)/avgMonthlyExpense:0;
-    const emergS=Math.min(1,emergMonths/emergTarget);
+    const emergS=Math.max(0,Math.min(1,emergMonths/emergTarget));
 
     const ifN=ifGoal||ifMonthly*300||1;
-    const ifS=Math.min(1,net/ifN);
+    // Patrimônio negativo dava score negativo (-658% com um gasto só, 16/12/2026): limitar a 0–1.
+    const ifS=Math.max(0,Math.min(1,net/ifN));
 
     const w=scoreWeights;
     const totalW=(Number(w.savRate)||0)+(Number(w.debt)||0)+(Number(w.budget)||0)+(Number(w.emergency)||0)+(Number(w.if)||0);

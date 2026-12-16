@@ -29,6 +29,8 @@ import { NETZACH_ACTION_HANDLERS } from "./shared/netzachActions.js";
 import { CHOKMAH_ACTION_HANDLERS } from "./shared/chokmahActions.js";
 import { BINAH_ACTION_HANDLERS } from "./shared/binahActions.js";
 import { PlanoCard } from "./shared/ui.jsx";
+import { Hoje } from "./shared/Hoje.jsx";
+import { RegistroRapido, useVoz, BotaoMic } from "./shared/RegistroRapido.jsx";
 
 // ── THEME ─────────────────────────────────────────────────────────────────────
 const DARK = {
@@ -369,10 +371,23 @@ function PBtn({children,onClick,color="#818cf8",sm=false,style={}}) {
 // (mesmo padrão, ver KetherModule.jsx). Perdeu-se com a remoção: Pomodoro, lembretes,
 // sub-tarefas, marcos e calendário por hábito — nenhum tinha equivalente real em módulo
 // algum; ver [[04 Bugs Conhecidos]] pro registro completo antes de recriar, se fizer falta.
+// 16/12/2026: "Hoje" vira a tela inicial; a árvore virou aba; "Assistente" abre a conversa
+// em tela cheia (um assistente só para o app inteiro, roteando por pickSkillId).
 const TABS = [
-  {id:"tree",   icon:"treelife", label:"Árvore"},
-  {id:"config", icon:"gear",     label:"Config"},
+  {id:"hoje",       icon:"star",     label:"Hoje"},
+  {id:"tree",       icon:"treelife", label:"Árvore"},
+  {id:"assistente", icon:"lotus",    label:"Assistente"},
+  {id:"config",     icon:"gear",     label:"Config"},
 ];
+// Ordem da lista "Suas áreas" na Hoje: o que se usa todo dia primeiro.
+const ORDEM_AREAS = ["malkuth","geburah","yesod","kether","hod","tiphareth","binah","chesed","netzach","chokmah"];
+// Sugestões da conversa vazia, pela área de onde se abriu o Assistente.
+const SUGESTOES = {
+  yesod:   ["Quanto gastei este mês?","Registre um gasto","Quais contas vencem esta semana?"],
+  geburah: ["Avalie meu plano","Monte meu cardápio da semana","Registre 30 min de esteira"],
+  malkuth: ["O que tenho para hoje?","Quais tarefas estão atrasadas?"],
+  _:       ["O que tenho para hoje?","Quanto gastei este mês?","Avalie meu plano de saúde","Registre meu peso"],
+};
 // "Dash" (3º slide) removido em 18/08/2026, "Status" (2º slide — nível/moedas/desejos)
 // removido em 19/08/2026 junto com a camada de RPG. Só resta "Árvore".
 const TREE_SLIDES = ["Árvore"];
@@ -434,7 +449,9 @@ export default function App() {
   const C = dark ? {...DARK} : {...LIGHT};
 
   const [loaded,  setLoaded]  = useState(false);
-  const [tab,     setTab]     = useState("tree");
+  const [tab,     setTab]     = useState("hoje");
+  // Registro rápido (botão "+" flutuante, chips da Hoje e atalhos do ícone): {tipo, texto} | null
+  const [registro, setRegistro] = useState(null);
   const [treeSlide, setTreeSlide] = useState(0); // 0=Árvore 1=Status 2=Dash
   const treeWrapRef = useRef(null);
   const treeScrollRef = useRef(null);
@@ -511,11 +528,12 @@ export default function App() {
   // sheets/páginas internas de cada módulo (ver plano) — um back-press de dentro de um
   // módulo com algo aberto pula direto pra árvore, mas não sai mais do app sem querer.
   const backBtnStateRef = useRef();
-  backBtnStateRef.current = { activeModule, mDiary, mEditArea, mEditSub, mBackup, mWidgets };
+  backBtnStateRef.current = { activeModule, mDiary, mEditArea, mEditSub, mBackup, mWidgets, registro };
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const handle = CapacitorApp.addListener("backButton", () => {
       const s = backBtnStateRef.current;
+      if (s.registro)    { setRegistro(null);    return; }
       if (s.mDiary)      { setMDiary(null);      return; }
       if (s.mEditArea)   { setMEditArea(null);   return; }
       if (s.mEditSub)    { setMEditSub(null);    return; }
@@ -794,6 +812,21 @@ export default function App() {
   // Aviso do Coach → "Conversar com o Coach" (08/11/2026, shared/feedback.js): abre a conversa
   // em tela cheia e já envia a pergunta montada pelo aviso para a skill da área.
   const sendToCoachRef=useRef(null); sendToCoachRef.current=sendToCoach;
+  // Abre o Assistente em tela cheia já com a pergunta (avisos da Hoje, registro livre).
+  const perguntar=(texto,skill)=>{ setCoachBubbleClosed(false); setCoachExpanded(true); if(texto) sendToCoachRef.current?.(texto,skill); };
+  // Atalhos do ícone instalado e "Compartilhar com LifeTree" (manifest.webmanifest):
+  // ?registrar=gasto|peso|cardio|refeicao|livre · ?assistente=1 · ?texto=... (compartilhado).
+  useEffect(()=>{
+    if(!loaded) return;
+    const q=new URLSearchParams(window.location.search);
+    const reg=q.get("registrar"), txt=[q.get("title"),q.get("text"),q.get("url")].filter(Boolean).join(" ").trim();
+    if(reg) setRegistro({tipo:reg});
+    else if(txt) setRegistro({tipo:"livre",texto:txt});
+    else if(q.get("assistente")) setCoachExpanded(true);
+    if(reg||txt||q.get("assistente")) window.history.replaceState(null,"",window.location.pathname);
+  },[loaded]);
+  const vozBarra=useVoz(t=>setCoachInput(x=>(x?x+" ":"")+t));
+  const vozConversa=useVoz(t=>setCoachDraft(x=>(x?x+" ":"")+t));
   useEffect(()=>{
     const h=(e)=>{ const d=e.detail||{}; if(!d.texto) return; setCoachBubbleClosed(false); setCoachExpanded(true); sendToCoachRef.current?.(d.texto,d.skill); };
     window.addEventListener("lifetree:coach",h); return()=>window.removeEventListener("lifetree:coach",h);
@@ -978,7 +1011,7 @@ export default function App() {
       {toast&&(
         <div style={{position:"fixed",top:16,left:"50%",background:toast.color,color:"#fff",
           padding:"8px 18px",borderRadius:99,fontWeight:700,fontSize:12,zIndex:999,
-          whiteSpace:"nowrap",pointerEvents:"none",boxShadow:"0 4px 20px "+toast.color+"55",
+          maxWidth:"calc(100vw - 32px)",textAlign:"center",pointerEvents:"none",boxShadow:"0 4px 20px "+toast.color+"55",
           animation:"popIn .25s ease forwards"}}>
           {toast.msg}
         </div>
@@ -988,7 +1021,7 @@ export default function App() {
       <div style={{padding:"16px 16px 0",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <div>
           <div style={{fontSize:9,color:C.muted,fontWeight:700,letterSpacing:2}}>LIFE TREE</div>
-          <div style={{fontSize:17,fontWeight:800}}>Árvore da Vida</div>
+          {tab!=="hoje"&&<div style={{fontSize:17,fontWeight:800}}>{tab==="tree"?"Árvore da Vida":"Configurações"}</div>}
         </div>
         <button onClick={()=>setDark(d=>!d)}
           style={{background:C.card,border:"1px solid "+C.b1,borderRadius:8,
@@ -1059,6 +1092,11 @@ export default function App() {
         {/* ══ TREE ── carrossel de 1 slide só desde 19/08/2026 (Status foi removido junto
             com moedas/nível/desejos) — estrutura de scroll-snap mantida (inofensiva com 1
             slide, evita mexer no cálculo de altura/resize) mas sem indicador/setas. */}
+        {tab==="hoje"&&(
+          <Hoje C={C} sefirot={ORDEM_AREAS.map(id=>SEFIROT.find(x=>x.id===id))}
+            abrirModulo={id=>setActiveModule(id)} abrirTela={abrirTela} abrirObjetivo={abrirObjetivo}
+            abrirRegistro={tipo=>setRegistro({tipo})} perguntar={perguntar}/>
+        )}
         {tab==="tree"&&(()=>{
           return (
           <div>
@@ -1218,10 +1256,11 @@ export default function App() {
         <Icon name="lotus" size={15} color={coachAccent} style={{flexShrink:0}}/>
         <input value={coachInput} onChange={e=>setCoachInput(e.target.value)}
           onKeyDown={e=>e.key==="Enter"&&!e.shiftKey&&sendToCoach()}
-          placeholder={coachLoading?"Pensando…":"Pergunte ao coach ou peça pra criar algo..."}
+          placeholder={coachLoading?"Pensando…":"Fale com o Assistente…"}
           disabled={coachLoading}
           style={{flex:1,minWidth:0,background:coachAccent+"14",border:"1.5px solid "+coachAccent+"55",borderRadius:99,
             padding:"8px 14px",color:C.text,fontSize:12,outline:"none"}}/>
+        <BotaoMic voz={vozBarra} cor={coachAccent} tamanho={32}/>
         <button onClick={()=>sendToCoach()} disabled={coachLoading}
           style={{width:32,height:32,borderRadius:99,flexShrink:0,
             background:coachLoading?C.b2:coachAccent,border:"none",
@@ -1280,20 +1319,30 @@ export default function App() {
           (150) e da bolha (149). Reaproveita o mesmo estado (coachMessages, pendingCoachAction) e
           as mesmas funções da bolha — nada é duplicado. */}
       {coachExpanded && (
-        <div role="dialog" aria-modal="true" aria-label="Conversa com o Coach"
+        <div role="dialog" aria-modal="true" aria-label="Conversa com o Assistente"
           style={{position:"fixed",inset:0,zIndex:200,background:"#0008",display:"flex",justifyContent:"center"}}
           onClick={()=>setCoachExpanded(false)}>
           <div onClick={e=>e.stopPropagation()}
             style={{width:"100%",maxWidth:430,height:"100%",background:C.bg,display:"flex",flexDirection:"column",boxSizing:"border-box"}}>
             <div style={{display:"flex",alignItems:"center",gap:8,padding:"14px 16px",borderBottom:"1px solid "+C.b1}}>
               <Icon name="lotus" size={16} color={coachAccent}/>
-              <div style={{flex:1,fontSize:14,fontWeight:800,color:C.text}}>Coach</div>
+              <div style={{flex:1,fontSize:14,fontWeight:800,color:C.text}}>Assistente{activeModule&&SEFIROT.find(x=>x.id===activeModule)?<span style={{fontWeight:600,color:C.muted}}> · {SEFIROT.find(x=>x.id===activeModule).meaning}</span>:null}</div>
               <button onClick={()=>setCoachExpanded(false)} aria-label="Fechar conversa"
                 style={{width:34,height:34,borderRadius:99,background:C.b1,border:"none",cursor:"pointer",color:C.muted,fontSize:15}}>✕</button>
             </div>
             <div ref={el=>{ if(el) el.scrollTop=el.scrollHeight; }}
               style={{flex:1,overflowY:"auto",padding:"14px 16px",display:"flex",flexDirection:"column",gap:10}}>
-              {coachMessages.length===0&&<div style={{color:C.muted,fontSize:13,textAlign:"center",marginTop:30}}>Escreva abaixo para começar.</div>}
+              {coachMessages.length===0&&(
+                <div style={{marginTop:24}}>
+                  <div style={{color:C.muted,fontSize:13,textAlign:"center",marginBottom:14}}>Escreva, fale ou toque numa sugestão.</div>
+                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                    {(SUGESTOES[activeModule]||SUGESTOES._).map(x=>(
+                      <button key={x} onClick={()=>sendToCoach(x)} disabled={coachLoading}
+                        style={{textAlign:"left",padding:"12px 14px",borderRadius:14,border:"1px solid "+C.b1,background:C.card,color:C.text,fontSize:14,cursor:"pointer"}}>{x}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {coachMessages.map((m,i)=>(
                 <div key={i} style={{alignSelf:m.role==="user"?"flex-end":"flex-start",maxWidth:"88%",
                   background:m.role==="user"?coachAccent+"22":C.card,border:"1px solid "+(m.role==="user"?coachAccent+"44":C.b1),
@@ -1335,10 +1384,11 @@ export default function App() {
             </div>
             <div style={{display:"flex",gap:8,alignItems:"flex-end",padding:"10px 16px 16px",borderTop:"1px solid "+C.b1}}>
               <textarea value={coachDraft} onChange={e=>setCoachDraft(e.target.value)} rows={4}
-                placeholder={coachLoading?"Pensando…":"Responda tudo de uma vez. Enter quebra a linha."}
+                placeholder={coachLoading?"Pensando…":"Escreva ou toque no microfone. Enter quebra a linha."}
                 disabled={coachLoading} aria-label="Mensagem para o Coach"
                 style={{flex:1,minWidth:0,resize:"none",background:coachAccent+"10",border:"1.5px solid "+coachAccent+"55",borderRadius:14,
                   padding:"10px 12px",color:C.text,fontSize:14,lineHeight:1.45,outline:"none",fontFamily:"inherit"}}/>
+              <BotaoMic voz={vozConversa} cor={coachAccent}/>
               <button onClick={()=>{ if(!coachDraft.trim()) return; sendToCoach(coachDraft); setCoachDraft(""); }}
                 disabled={coachLoading||!coachDraft.trim()} aria-label="Enviar"
                 style={{width:44,height:44,borderRadius:99,flexShrink:0,background:coachLoading||!coachDraft.trim()?C.b2:coachAccent,
@@ -1350,6 +1400,19 @@ export default function App() {
         </div>
       )}
 
+      {/* BOTÃO "+" FLUTUANTE (16/12/2026) — registro rápido em qualquer tela, acima da barra
+          do Assistente. Some com a conversa em tela cheia ou o registro aberto. */}
+      {!coachExpanded&&!registro&&(
+        <button onClick={()=>setRegistro({tipo:activeModule==="geburah"?"peso":"gasto"})} aria-label="Registrar"
+          style={{position:"fixed",bottom:128,right:"max(16px, calc(50vw - 199px))",zIndex:160,width:54,height:54,borderRadius:18,
+            border:"none",cursor:"pointer",background:coachAccent,color:"#fff",fontSize:28,fontWeight:400,lineHeight:1,
+            boxShadow:"0 6px 20px "+coachAccent+"66",display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
+      )}
+      {registro&&(
+        <RegistroRapido C={C} tipo={registro.tipo} textoInicial={registro.texto||""} onClose={()=>setRegistro(null)}
+          onFeito={msg=>toast_(msg,"#10b981")} onAssistente={t=>perguntar(t)}/>
+      )}
+
       {/* BOTTOM NAV — hidden when module is active */}
       {!activeModule&&<div style={{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",
         width:"100%",maxWidth:430,background:C.navBg,borderTop:"1px solid "+C.b1,
@@ -1357,7 +1420,7 @@ export default function App() {
         {TABS.map(t=>{
           const a=tab===t.id;
           return (
-            <button key={t.id} onClick={()=>setTab(t.id)}
+            <button key={t.id} onClick={()=>t.id==="assistente"?perguntar():setTab(t.id)}
               style={{flex:1,background:"none",border:"none",cursor:"pointer",
                 display:"flex",flexDirection:"column",alignItems:"center",gap:3,padding:"3px 0"}}>
               <div style={{width:34,height:30,borderRadius:8,
