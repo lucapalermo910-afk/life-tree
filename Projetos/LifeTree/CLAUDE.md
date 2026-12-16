@@ -48,6 +48,31 @@ Both of the module edits above should be applied to **all** `*Module.jsx` files
 consistently — they share the same `DARK`/`LIGHT` shape and the same integration
 contract, so a fix or convention in one belongs in all six.
 
+## Moldura do app: Hoje, Assistente e registro rápido (16/12/2026, pedido do usuário)
+
+Direção: app com "pegada de assistente pessoal" (referência: Pierre), sem copiar o chat para
+tudo. Rotina = um toque + número; o que é ambíguo vai para o Assistente.
+- **Hoje** (`shared/Hoje.jsx` + `shared/hoje.js`) é a tela inicial do hub. Ordem: saudação →
+  chips de registro → avisos (2 visíveis + "mais N") → "Para hoje" (tarefas atrasadas ou até
+  3 dias, marcar no quadrado, tocar leva ao destino) → "Suas áreas" (nome em português, um
+  número por área, nome hebraico só como legenda quando não há número). Avisos de todas as
+  áreas num feed só (`avisosDeHoje`), sem repetir os de tarefas. Área nova com aviso: somar em
+  `avisosDeHoje`; área nova com número: somar em `resumoDasAreas`.
+- **Árvore** virou aba. Abas do hub: Hoje · Árvore · Assistente · Config.
+- **Assistente** = a conversa em tela cheia (`coachExpanded`), um só para o app inteiro (o
+  roteamento por `pickSkillId` decide o módulo). Conversa vazia mostra `SUGESTOES` da área de
+  onde foi aberta. Microfone (`useVoz`, Web Speech pt-BR) na barra e na conversa. Na tela, falar
+  "Assistente", não "Coach".
+- **Botão "+" flutuante** em todas as telas (acima da barra do Assistente) abre
+  `RegistroRapido`: gasto/entrada (`create_transaction`), peso (`register_weight`), cardio
+  (`register_cardio`) gravados direto, sem API; refeição e "outra coisa" vão ao Assistente.
+- **App instalável (PWA)**: `public/manifest.webmanifest` (ícones, atalhos do ícone
+  `?registrar=gasto|peso|refeicao`, `?assistente=1`, e `share_target` GET → `?text=` abre o
+  registro "outra coisa" com o texto) + `public/sw.js` mínimo sem cache.
+- Próximos passos combinados: resposta do Assistente em streaming e várias ações por resposta;
+  avisos de Finanças além de contas a vencer; redesenho interno de Finanças (piloto) e depois os
+  outros módulos um por vez, com base visual neutra e cor da área só como destaque.
+
 ## Objetivos com plano — padrão obrigatório (definido pelo usuário em 05–06/11/2026)
 
 Vale para todo objetivo de qualquer área (Saúde, Finanças e as próximas: Profissional,
